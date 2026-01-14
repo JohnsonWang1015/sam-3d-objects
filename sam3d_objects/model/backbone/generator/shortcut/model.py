@@ -11,7 +11,10 @@ from sam3d_objects.model.backbone.generator.base import Base
 from sam3d_objects.data.utils import right_broadcasting
 from sam3d_objects.data.utils import tree_tensor_map, tree_reduce_unique
 from sam3d_objects.model.backbone.generator.flow_matching.model import FlowMatching, _get_device
-from torch.nn.attention import SDPBackend, sdpa_kernel
+try:
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+except Exception:
+    from torch.backends.cuda import SDPBackend, sdp_kernel as sdpa_kernel
 from torch._utils import _flatten_dense_tensors, _unflatten_dense_tensors
 import copy
 

@@ -7,13 +7,48 @@ from torch.utils import _pytree
 from torch.utils._pytree import tree_map_only
 from loguru import logger
 
+# ---- pytree / optree tree_map compat ----
+try:
+    from torch.utils import _pytree as _pytree  # torch internal
+    _TORCH_TREE_MAP = _pytree.tree_map
+except Exception:
+    import optree as _optree
+    _TORCH_TREE_MAP = _optree.tree_map
+
+def _tree_map_compat(fn, *trees):
+    # Newer backends may support variadic tree_map(fn, tree1, tree2, ...)
+    try:
+        return _TORCH_TREE_MAP(fn, *trees)
+    except TypeError:
+        # Fallback: manual structural map (supports 1+ trees)
+        if len(trees) == 1:
+            t = trees[0]
+            if isinstance(t, dict):
+                return {k: _tree_map_compat(fn, v) for k, v in t.items()}
+            if isinstance(t, (list, tuple)):
+                out = [_tree_map_compat(fn, x) for x in t]
+                return type(t)(out)
+            return fn(t)
+
+        t0 = trees[0]
+        if isinstance(t0, dict):
+            return {k: _tree_map_compat(fn, *(t[k] for t in trees)) for k in t0.keys()}
+        if isinstance(t0, (list, tuple)):
+            out = [_tree_map_compat(fn, *(t[i] for t in trees)) for i in range(len(t0))]
+            return type(t0)(out)
+
+        # leaf
+        return fn(*trees)
+# ----------------------------------------
+
+
 def _zeros_like(struct):
     def make_zeros(x):
         if isinstance(x, torch.Tensor):
             return torch.zeros_like(x)
         return x
 
-    return _pytree.tree_map(make_zeros, struct)
+    return _tree_map_compat(make_zeros, struct)
 
 
 def zero_out(args, kwargs):
@@ -101,9 +136,9 @@ class ClassifierFreeGuidance(torch.nn.Module):
 
     def _cfg_step(self, y_cond, y_uncond, strength):
         if isinstance(strength, dict):
-            return _pytree.tree_map(self._cfg_step_tensor, y_cond, y_uncond, strength)
+            return _tree_map_compat(self._cfg_step_tensor, y_cond, y_uncond, strength)
         else:
-            return _pytree.tree_map(partial(self._cfg_step_tensor, strength=strength), y_cond, y_uncond)
+            return _tree_map_compat(partial(self._cfg_step_tensor, strength=strength), y_cond, y_uncond)
 
     def inner_forward(self, x, t, is_cond, strength, *args_cond, **kwargs_cond):
         y_cond = self.backbone(x, t, *args_cond, **kwargs_cond)
@@ -144,16 +179,16 @@ class ClassifierFreeGuidance(torch.nn.Module):
 
 def get_strength(strength, interval, t):
     if interval is None:
-        return _pytree.tree_map(lambda x: 0.0, strength)
+        return _tree_map_compat(lambda x: 0.0, strength)
     
     # If interval is not a dict (single tuple), broadcast it
     if not isinstance(interval, dict):
-        return _pytree.tree_map(
+        return _tree_map_compat(
             lambda x: x if interval[0] <= t <= interval[1] else 0.0,
             strength
         )
 
-    return _pytree.tree_map(
+    return _tree_map_compat(
         lambda x, iv: x if iv[0] <= t <= iv[1] else 0.0,
         strength,
         interval
@@ -173,9 +208,9 @@ class PointmapCFG(ClassifierFreeGuidance):
 
     def _cfg_step(self, y_cond, y_uncond, y_pm, strength, strength_pm):
         if isinstance(strength, dict):
-            return _pytree.tree_map(self._cfg_step_tensor, y_cond, y_uncond, y_pm, strength, strength_pm)
+            return _tree_map_compat(self._cfg_step_tensor, y_cond, y_uncond, y_pm, strength, strength_pm)
         else:
-            return _pytree.tree_map(partial(self._cfg_step_tensor, strength=strength, strength_pm=strength_pm), y_cond, y_uncond, y_pm)
+            return _tree_map_compat(partial(self._cfg_step_tensor, strength=strength, strength_pm=strength_pm), y_cond, y_uncond, y_pm)
 
     def inner_forward(self, x, t, is_cond, strength, strength_pm, *args_cond, **kwargs_cond):
         y_cond = self.backbone(x, t, *args_cond, **kwargs_cond)

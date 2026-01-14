@@ -2,6 +2,27 @@
 from functools import partial
 from typing import *
 from torch.utils import _pytree
+
+# --- compat: torch._pytree.tree_map (torch<=2.2) does not support multi-tree ---
+try:
+    import optree as _optree
+except Exception:
+    _optree = None
+
+_TORCH_TREE_MAP = _pytree.tree_map
+
+def _tree_map_compat(fn, tree, *rest):
+    """Compat tree_map: supports multi-tree via optree when available."""
+    if len(rest) == 0:
+        return _TORCH_TREE_MAP(fn, tree)
+    if _optree is not None:
+        return _optree.tree_map(fn, tree, *rest)
+    # fallback: manual zip leaves (assumes identical structure)
+    leaves0, spec0 = _pytree.tree_flatten(tree)
+    rest_leaves = [ _pytree.tree_flatten(t)[0] for t in rest ]
+    out_leaves = [ fn(*xs) for xs in zip(leaves0, *rest_leaves) ]
+    return _pytree.tree_unflatten(out_leaves, spec0)
+
 import torch
 import torch.nn as nn
 from ..attention import MultiHeadAttention, MOTMultiHeadSelfAttention
@@ -289,43 +310,43 @@ class MOTModulatedTransformerCrossBlock(nn.Module):
             shift_msa, scale_msa, gate_msa, shift_mlp, scale_mlp, gate_mlp = (
                 self.adaLN_modulation(mod).chunk(6, dim=1)
             )
-        h = _pytree.tree_map(self._apply_module, x, self._moduledict_to_dict(self.norm1))
-        h = _pytree.tree_map(
+        h = _tree_map_compat(self._apply_module, x, self._moduledict_to_dict(self.norm1))
+        h = _tree_map_compat(
             partial(self._apply_msa, scale_msa=scale_msa, shift_msa=shift_msa),
             h
         )
         h = self.self_attn(h)
-        h = _pytree.tree_map(
+        h = _tree_map_compat(
             partial(self._apply_multiplication, multiplier=gate_msa),
             h
         )
-        x = _pytree.tree_map(
+        x = _tree_map_compat(
             self._apply_add,
             x,
             h
         )
-        h = _pytree.tree_map(self._apply_module, x, self._moduledict_to_dict(self.norm2))
-        h = _pytree.tree_map(
+        h = _tree_map_compat(self._apply_module, x, self._moduledict_to_dict(self.norm2))
+        h = _tree_map_compat(
             partial(self._apply_cross_attn, context=context),
             h,
             self._moduledict_to_dict(self.cross_attn),
         )
-        x = _pytree.tree_map(
+        x = _tree_map_compat(
             self._apply_add,
             x,
             h
         )
-        h = _pytree.tree_map(self._apply_module, x, self._moduledict_to_dict(self.norm3))
-        h = _pytree.tree_map(
+        h = _tree_map_compat(self._apply_module, x, self._moduledict_to_dict(self.norm3))
+        h = _tree_map_compat(
             partial(self._apply_mlp, scale_mlp=scale_mlp, shift_mlp=shift_mlp),
             h
         )
-        h = _pytree.tree_map(self._apply_module, h, self._moduledict_to_dict(self.mlp))
-        h = _pytree.tree_map(
+        h = _tree_map_compat(self._apply_module, h, self._moduledict_to_dict(self.mlp))
+        h = _tree_map_compat(
             partial(self._apply_multiplication, multiplier=gate_mlp),
             h
         )
-        x = _pytree.tree_map(
+        x = _tree_map_compat(
             self._apply_add,
             x,
             h

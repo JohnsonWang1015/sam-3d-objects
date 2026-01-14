@@ -1,3 +1,20 @@
+import optree as _optree
+
+# ---- tree_map compat (torch pytree: single-tree; optree: multi-tree) ----
+# ---- pytree / optree compat (PyTorch versions differ) ----
+try:
+    from torch.utils import _pytree as _pytree  # torch>=2.x internal
+    _TORCH_TREE_MAP = _pytree.tree_map
+except Exception:
+    import optree as _optree  # fallback when _pytree not available/changed
+    _TORCH_TREE_MAP = _optree.tree_map
+# -------------------------------------------------------------
+def _tree_map_compat(fn, tree, *rest):
+    if len(rest) == 0:
+        return _TORCH_TREE_MAP(fn, tree)
+    return _optree.tree_map(fn, tree, *rest)
+# -----------------------------------------------------------------------
+
 # Copyright (c) Meta Platforms, Inc. and affiliates.
 from functools import partial
 from typing import *
@@ -340,12 +357,12 @@ class MOTMultiHeadSelfAttention(nn.Module):
         self,
         x: Dict,
     ) -> torch.Tensor:
-        shapes = _pytree.tree_map(self._get_shape, x)
+        shapes = _tree_map_compat(self._get_shape, x)
         if self._type == "self":
-            qkv = _pytree.tree_map(
+            qkv = _tree_map_compat(
                 self._apply_module, x, self._moduledict_to_dict(self.to_qkv)
             )
-            qkv = _pytree.tree_map(
+            qkv = _tree_map_compat(
                 partial(self._reshape, num_heads=self.num_heads), qkv, shapes
             )
             if self.use_rope:
@@ -353,10 +370,10 @@ class MOTMultiHeadSelfAttention(nn.Module):
             if self.attn_mode == "full":
                 if self.qk_rms_norm:
                     q, k, v = self.unbind_qkv(qkv)
-                    q = _pytree.tree_map(
+                    q = _tree_map_compat(
                         self._apply_module, q, self._moduledict_to_dict(self.q_rms_norm)
                     )
-                    k = _pytree.tree_map(
+                    k = _tree_map_compat(
                         self._apply_module, k, self._moduledict_to_dict(self.k_rms_norm)
                     )
                     h = self.mm_scale_dot_product_attention(q, k, v)
@@ -367,8 +384,8 @@ class MOTMultiHeadSelfAttention(nn.Module):
         else:
             raise NotImplementedError
 
-        h = _pytree.tree_map(self._reshape_back, h, shapes)
-        h = _pytree.tree_map(
+        h = _tree_map_compat(self._reshape_back, h, shapes)
+        h = _tree_map_compat(
             self._apply_module, h, self._moduledict_to_dict(self.to_out)
         )
         return h

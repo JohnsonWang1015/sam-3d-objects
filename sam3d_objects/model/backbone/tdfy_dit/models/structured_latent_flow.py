@@ -324,7 +324,12 @@ class SLatFlowModelTdfyWrapper(SLatFlowModel):
         **condition_kwargs,
     ) -> torch.Tensor:
         # Extract d from kwargs_conditionals if present, for shortcut model
-        if not torch.compiler.is_compiling():
+        try:
+            _IS_COMPILING = torch.compiler.is_compiling()
+        except Exception:
+            _IS_COMPILING = False
+        if not _IS_COMPILING:
+
             d = condition_kwargs.pop("d", None)
             if "coords" in condition_kwargs:
                 coords = condition_kwargs["coords"]

@@ -100,6 +100,9 @@ def render(
             shs = pc.get_features
     else:
         colors_precomp = override_color
+    
+    if backend == "inria" and "GaussianRasterizationSettings" not in globals():
+        backend = "gsplat"
 
     # Backend-specific rasterization setup and execution
     if backend == "inria":
@@ -237,7 +240,8 @@ class GaussianRenderer:
                 "far": None,
                 "ssaa": 1,
                 "bg_color": "random",
-                "backend": "inria",
+                "backend": "gsplat",
+                #"backend": "inria",
             }
         )
         self.rendering_options.update(rendering_options)
